@@ -19,7 +19,7 @@ export default function App() {
   const [ingredients, setIngredients] = useState<string[]>([]);
   const [inputValue, setInputValue] = useState('');
   const [isLoading, setIsLoading] = useState(false);
-  const [recipe, setRecipe] = useState<Recipe | null>(null);
+  const [recipes, setRecipes] = useState<Recipe[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [isOffline, setIsOffline] = useState(!navigator.onLine);
   const [favorites, setFavorites] = useState<any[]>([]);
@@ -91,13 +91,13 @@ export default function App() {
 
     setIsLoading(true);
     setError(null);
-    setRecipe(null);
+    setRecipes([]);
 
     try {
       const prompt = `Men quyidagi masalliqlarga egaman: ${ingredients.join(', ')}. 
-      Shu masalliqlardan foydalanib tayyorlash mumkin bo'lgan mazali taom retseptini o'ylab top. 
+      Shu masalliqlardan foydalanib tayyorlash mumkin bo'lgan 3 ta turli xil O'zbek milliy taomlari yoki O'zbek oshxonasiga xos retseptlarni o'ylab top. 
       Agar kiritilgan narsalar umuman ovqatga ishlatilmaydigan narsalar bo'lsa (masalan, tosh, mix, shippak), 
-      hazil bilan "Kechirasiz, bu narsalardan taom tayyorlab bo'lmaydi!" deb javob qaytar va qolgan maydonlarni bo'sh qoldir yoki mantiqiy to'ldir.
+      hazil bilan "Kechirasiz, bu narsalardan taom tayyorlab bo'lmaydi!" deb javob qaytar va qolgan maydonlarni bo'sh qoldir.
       Javobingni faqat JSON formatida qaytar.`;
 
       const response = await ai.models.generateContent({
@@ -116,20 +116,29 @@ export default function App() {
                 type: Type.STRING,
                 description: "Agar masalliqlar yeyishga yaroqsiz bo'lsa, hazil xabar."
               },
-              title: { type: Type.STRING, description: "Taom nomi" },
-              description: { type: Type.STRING, description: "Taom haqida qisqacha ma'lumot" },
-              ingredients: { 
-                type: Type.ARRAY, 
-                items: { type: Type.STRING },
-                description: "Kerakli masalliqlar ro'yxati (o'lchovlari bilan)"
-              },
-              instructions: {
+              recipes: {
                 type: Type.ARRAY,
-                items: { type: Type.STRING },
-                description: "Tayyorlash qadamlari"
-              },
-              prepTime: { type: Type.STRING, description: "Tayyorlanish vaqti (masalan, '30 daqiqa')" },
-              difficulty: { type: Type.STRING, description: "Qiyinchilik darajasi (Oson, O'rtacha, Qiyin)" }
+                description: "3 ta O'zbek milliy taomlari retseptlari ro'yxati",
+                items: {
+                  type: Type.OBJECT,
+                  properties: {
+                    title: { type: Type.STRING, description: "Taom nomi" },
+                    description: { type: Type.STRING, description: "Taom haqida qisqacha ma'lumot" },
+                    ingredients: { 
+                      type: Type.ARRAY, 
+                      items: { type: Type.STRING },
+                      description: "Kerakli masalliqlar ro'yxati (o'lchovlari bilan)"
+                    },
+                    instructions: {
+                      type: Type.ARRAY,
+                      items: { type: Type.STRING },
+                      description: "Tayyorlash qadamlari"
+                    },
+                    prepTime: { type: Type.STRING, description: "Tayyorlanish vaqti (masalan, '30 daqiqa')" },
+                    difficulty: { type: Type.STRING, description: "Qiyinchilik darajasi (Oson, O'rtacha, Qiyin)" }
+                  }
+                }
+              }
             },
             required: ["isEdible"]
           }
@@ -144,24 +153,18 @@ export default function App() {
         return;
       }
 
-      const newRecipe: Recipe = {
-        title: result.title || "Nomsiz taom",
-        description: result.description || "",
-        ingredients: result.ingredients || [],
-        instructions: result.instructions || [],
-        prepTime: result.prepTime || "Noma'lum",
-        difficulty: result.difficulty || "Oson"
-      };
-
-      setRecipe(newRecipe);
+      const generatedRecipes: Recipe[] = result.recipes || [];
+      setRecipes(generatedRecipes);
 
       // Save to history
-      await fetch('/api/history', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ingredients, recipe_data: newRecipe })
-      });
-      fetchHistory();
+      if (generatedRecipes.length > 0) {
+        await fetch('/api/history', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ ingredients, recipe_data: generatedRecipes })
+        });
+        fetchHistory();
+      }
 
     } catch (err) {
       console.error(err);
@@ -298,68 +301,73 @@ export default function App() {
 
         {/* Recipe Result */}
         <AnimatePresence>
-          {recipe && !isLoading && (
+          {recipes.length > 0 && !isLoading && (
             <motion.div
               initial={{ opacity: 0, y: 20 }}
               animate={{ opacity: 1, y: 0 }}
-              className="bg-white rounded-2xl shadow-sm border border-stone-200 overflow-hidden"
+              className="space-y-8"
             >
-              <div className="bg-orange-50 p-6 border-b border-orange-100 flex justify-between items-start gap-4">
-                <div>
-                  <h2 className="text-2xl font-bold text-stone-900 mb-2">{recipe.title}</h2>
-                  <p className="text-stone-600">{recipe.description}</p>
-                </div>
-                <button 
-                  onClick={() => addToFavorites(recipe)}
-                  className="shrink-0 p-2 text-orange-600 hover:bg-orange-100 rounded-full transition-colors"
-                  title="Saqlanganlarga qo'shish"
-                >
-                  <Heart size={24} />
-                </button>
-              </div>
-              
-              <div className="p-6 flex flex-wrap gap-4 text-sm text-stone-600 border-b border-stone-100 bg-stone-50/50">
-                <div className="flex items-center gap-1.5">
-                  <Clock size={16} />
-                  <span>{recipe.prepTime}</span>
-                </div>
-                <div className="flex items-center gap-1.5">
-                  <ChefHat size={16} />
-                  <span>{recipe.difficulty}</span>
-                </div>
-              </div>
+              <h2 className="text-2xl font-bold text-stone-800 border-b border-stone-200 pb-2">Siz uchun 3 xil O'zbekona retsept:</h2>
+              {recipes.map((rec, index) => (
+                <div key={index} className="bg-white rounded-2xl shadow-sm border border-stone-200 overflow-hidden">
+                  <div className="bg-orange-50 p-6 border-b border-orange-100 flex justify-between items-start gap-4">
+                    <div>
+                      <h3 className="text-2xl font-bold text-stone-900 mb-2">{rec.title}</h3>
+                      <p className="text-stone-600">{rec.description}</p>
+                    </div>
+                    <button 
+                      onClick={() => addToFavorites(rec)}
+                      className="shrink-0 p-2 text-orange-600 hover:bg-orange-100 rounded-full transition-colors"
+                      title="Saqlanganlarga qo'shish"
+                    >
+                      <Heart size={24} />
+                    </button>
+                  </div>
+                  
+                  <div className="p-6 flex flex-wrap gap-4 text-sm text-stone-600 border-b border-stone-100 bg-stone-50/50">
+                    <div className="flex items-center gap-1.5">
+                      <Clock size={16} />
+                      <span>{rec.prepTime}</span>
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      <ChefHat size={16} />
+                      <span>{rec.difficulty}</span>
+                    </div>
+                  </div>
 
-              <div className="p-6 grid md:grid-cols-3 gap-8">
-                <div className="md:col-span-1">
-                  <h3 className="font-semibold text-lg mb-4 flex items-center gap-2">
-                    <span className="w-8 h-8 rounded-full bg-orange-100 text-orange-600 flex items-center justify-center text-sm">🛒</span>
-                    Masalliqlar
-                  </h3>
-                  <ul className="space-y-2">
-                    {recipe.ingredients.map((item, idx) => (
-                      <li key={idx} className="flex items-start gap-2 text-stone-700">
-                        <span className="text-orange-400 mt-1">•</span>
-                        <span>{item}</span>
-                      </li>
-                    ))}
-                  </ul>
+                  <div className="p-6 grid md:grid-cols-3 gap-8">
+                    <div className="md:col-span-1">
+                      <h4 className="font-semibold text-lg mb-4 flex items-center gap-2">
+                        <span className="w-8 h-8 rounded-full bg-orange-100 text-orange-600 flex items-center justify-center text-sm">🛒</span>
+                        Masalliqlar
+                      </h4>
+                      <ul className="space-y-2">
+                        {rec.ingredients?.map((item, idx) => (
+                          <li key={idx} className="flex items-start gap-2 text-stone-700">
+                            <span className="text-orange-400 mt-1">•</span>
+                            <span>{item}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                    
+                    <div className="md:col-span-2">
+                      <h4 className="font-semibold text-lg mb-4 flex items-center gap-2">
+                        <span className="w-8 h-8 rounded-full bg-orange-100 text-orange-600 flex items-center justify-center text-sm">👨‍🍳</span>
+                        Tayyorlash usuli
+                      </h4>
+                      <ol className="space-y-4">
+                        {rec.instructions?.map((step, idx) => (
+                          <li key={idx} className="flex gap-3 text-stone-700">
+                            <span className="font-bold text-orange-300 shrink-0">{idx + 1}.</span>
+                            <span>{step}</span>
+                          </li>
+                        ))}
+                      </ol>
+                    </div>
+                  </div>
                 </div>
-                
-                <div className="md:col-span-2">
-                  <h3 className="font-semibold text-lg mb-4 flex items-center gap-2">
-                    <span className="w-8 h-8 rounded-full bg-orange-100 text-orange-600 flex items-center justify-center text-sm">👨‍🍳</span>
-                    Tayyorlash usuli
-                  </h3>
-                  <ol className="space-y-4">
-                    {recipe.instructions.map((step, idx) => (
-                      <li key={idx} className="flex gap-3 text-stone-700">
-                        <span className="font-bold text-orange-300 shrink-0">{idx + 1}.</span>
-                        <span>{step}</span>
-                      </li>
-                    ))}
-                  </ol>
-                </div>
-              </div>
+              ))}
             </motion.div>
           )}
         </AnimatePresence>
@@ -374,15 +382,19 @@ export default function App() {
                 Oxirgi qidiruvlar
               </h3>
               <div className="space-y-3">
-                {history.slice(0, 5).map((h, i) => (
-                  <div key={i} className="bg-white p-3 rounded-xl border border-stone-200 text-sm cursor-pointer hover:border-orange-300 transition-colors" onClick={() => {
-                    setIngredients(h.ingredients);
-                    setRecipe(h.recipe_data);
-                  }}>
-                    <div className="font-medium text-stone-800">{h.recipe_data.title}</div>
-                    <div className="text-stone-500 truncate mt-1">{h.ingredients.join(', ')}</div>
-                  </div>
-                ))}
+                {history.slice(0, 5).map((h, i) => {
+                  const isArray = Array.isArray(h.recipe_data);
+                  const title = isArray ? `${h.recipe_data[0]?.title} va yana ${h.recipe_data.length - 1} ta` : h.recipe_data.title;
+                  return (
+                    <div key={i} className="bg-white p-3 rounded-xl border border-stone-200 text-sm cursor-pointer hover:border-orange-300 transition-colors" onClick={() => {
+                      setIngredients(h.ingredients);
+                      setRecipes(isArray ? h.recipe_data : [h.recipe_data]);
+                    }}>
+                      <div className="font-medium text-stone-800">{title}</div>
+                      <div className="text-stone-500 truncate mt-1">{h.ingredients.join(', ')}</div>
+                    </div>
+                  );
+                })}
               </div>
             </div>
 
@@ -395,7 +407,7 @@ export default function App() {
               <div className="space-y-3">
                 {favorites.slice(0, 5).map((f, i) => (
                   <div key={i} className="bg-white p-3 rounded-xl border border-stone-200 text-sm cursor-pointer hover:border-orange-300 transition-colors" onClick={() => {
-                    setRecipe(f.recipe_data);
+                    setRecipes([f.recipe_data]);
                   }}>
                     <div className="font-medium text-stone-800">{f.recipe_data.title}</div>
                     <div className="text-stone-500 mt-1 flex items-center gap-3">
